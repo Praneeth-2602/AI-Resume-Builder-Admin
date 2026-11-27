@@ -9,6 +9,58 @@ const { JsonOutputParser } = require('@langchain/core/output_parsers');
 const router = Router();
 router.use(authMiddleware);
 
+const keepLatest = (_current, next) => next;
+
+const WRITABLE = {
+  resume: {
+    table: 'resumes',
+    fields: new Set(['title', 'first_name', 'last_name', 'address', 'job_title', 'phone', 'email', 'summary', 'theme_color']),
+  },
+  experience: {
+    table: 'experience',
+    fields: new Set(['title', 'company_name', 'city', 'state', 'start_date', 'end_date', 'currently_working', 'work_summary']),
+  },
+  education: {
+    table: 'education',
+    fields: new Set(['university_name', 'degree', 'major', 'description', 'start_date', 'end_date']),
+  },
+  skills: {
+    table: 'skills',
+    fields: new Set(['name', 'rating']),
+  },
+};
+
+function channel(defaultValue) {
+  return { value: keepLatest, default: () => defaultValue };
+}
+
+function asModelText(result) {
+  const content = result?.content ?? result;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((part) => (typeof part === 'string' ? part : part?.text || '')).join('\n');
+  }
+  return '';
+}
+
+function asText(value) {
+  if (value == null) return null;
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function intOrNull(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isInteger(number) ? number : null;
+}
+
+function confidenceValue(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  const scaled = number > 1 ? number / 100 : number;
+  return Math.max(0, Math.min(1, Number(scaled.toFixed(2))));
+}
+
 let model = null;
 let parser = null;
 let agentGraph = null;
@@ -19,7 +71,7 @@ function getModel() {
       throw new Error('GOOGLE_GENAI_API_KEY is not configured. Set it in .env to use AI agents.');
     }
     model = new ChatGoogleGenerativeAI({
-      model: 'gemini-1.5-flash',
+      model: process.env.MODEL_NAME || 'gemini-1.5-flash',
       apiKey: process.env.GOOGLE_GENAI_API_KEY,
     });
     parser = new JsonOutputParser();
@@ -31,20 +83,21 @@ function getModel() {
 function buildAgentGraph() {
   const builder = new StateGraph({
     channels: {
-      resume_id: { value: (x) => x, default: () => null },
-      user_id: { value: (x) => x, default: () => null },
-      agent_type: { value: (x) => x, default: () => null },
-      resume_data: { value: (x) => x, default: () => null },
-      job_description: { value: (x) => x, default: () => null },
-      target_role: { value: (x) => x, default: () => null },
-      component_type: { value: (x) => x, default: () => null },
-      component_id: { value: (x) => x, default: () => null },
-      target_metric: { value: (x) => x, default: () => null },
-      agent_findings: { value: (x) => x, default: () => [] },
-      suggestions: { value: (x) => x, default: () => [] },
-      current_step: { value: (x) => x, default: () => null },
-      status: { value: (x) => x, default: () => 'processing' },
-      error: { value: (x) => x, default: () => null },
+      resume_id: channel(null),
+      user_id: channel(null),
+      agent_type: channel(null),
+      resume_data: channel(null),
+      job_description: channel(null),
+      target_role: channel(null),
+      focus_areas: channel(null),
+      component_type: channel(null),
+      component_id: channel(null),
+      target_metric: channel(null),
+      agent_findings: channel([]),
+      suggestions: channel([]),
+      current_step: channel(null),
+      status: channel('processing'),
+      error: channel(null),
     },
   });
 
@@ -72,19 +125,27 @@ function buildAgentGraph() {
     const { model, parser } = getModel();
     try {
       const resumeText = JSON.stringify(state.resume_data, null, 2);
+      const focus = state.focus_areas ? `\nPay particular attention to: ${state.focus_areas}` : '';
+      const fieldRules = 'component_type must be resume, experience, education, or skills. field must be a real column: resume uses summary, job_title, first_name, last_name, phone, email, address; experience uses title, company_name, city, state, start_date, end_date, work_summary; education uses university_name, degree, major, description, start_date, end_date; skills uses name or rating. component_id must be the numeric id from the resume, or null for a resume field. Do not invent employers, dates, or metrics.';
       let prompt = '';
       if (state.agent_type === 'review') {
-        prompt = `You are an expert resume reviewer. Review this resume for ATS compatibility, section completeness, and best practices.\n\nResume:\n${resumeText}\n\nReturn ONLY valid JSON with these keys:\n- score (integer 0-100)\n- findings (array of {category, issue, suggestion})\n- suggestions (array of {component_type, component_id, field, original_value, suggested_value, rationale, confidence})\n\nIf no improvements are needed, suggestions can be an empty array.`;
+        prompt = `You are a resume reviewer. Point out concrete gaps a recruiter would notice.\n\nResume:\n${resumeText}${focus}\n\nReturn ONLY valid JSON with these keys:\n- score (integer 0-100)\n- findings (array of {category, issue, suggestion})\n- suggestions (array of {component_type, component_id, field, original_value, suggested_value, rationale, confidence})\n\n${fieldRules}\nIf no rewrite is needed, suggestions can be an empty array.`;
       } else if (state.agent_type === 'tailor') {
-        prompt = `You are an expert resume tailor. Match this resume to the target job description.\n\nResume:\n${resumeText}\n\nJob Description:\n${state.job_description}\n${state.target_role ? `\nTarget Role: ${state.target_role}` : ''}\n\nReturn ONLY valid JSON with these keys:\n- match_score (integer 0-100)\n- matched_keywords (array of strings)\n- missing_keywords (array of strings)\n- gap_analysis (string)\n- suggestions (array of {component_type, component_id, field, original_value, suggested_value, rationale, confidence})\n\nIf no improvements are needed, suggestions can be an empty array.`;
+        prompt = `You tailor a resume to a job posting using only facts already in the resume.\n\nResume:\n${resumeText}\n\nJob Description:\n${state.job_description}\n${state.target_role ? `Target Role: ${state.target_role}\n` : ''}\nReturn ONLY valid JSON with these keys:\n- match_score (integer 0-100)\n- matched_keywords (array of strings)\n- missing_keywords (array of strings)\n- gap_analysis (string)\n- suggestions (array of {component_type, component_id, field, original_value, suggested_value, rationale, confidence})\n\n${fieldRules}\nmissing_keywords are requirements the resume does not show. Do not tell the person to fabricate them.`;
       } else if (state.agent_type === 'enhance') {
-        const key = state.component_type === 'experience' ? 'experience' : state.component_type === 'education' ? 'education' : 'skills';
-        const arr = state.resume_data[key + 's'] || state.resume_data[key] || [];
-        const item = arr.find(c => c.id === state.component_id) || {};
-        prompt = `You are an expert resume content enhancer. Rewrite this weak resume content into a strong, metric-driven statement.\n\nCurrent content:\n${JSON.stringify(item, null, 2)}\n\nTarget metric hint: ${state.target_metric || 'none specified'}\n\nReturn ONLY valid JSON with these keys:\n- enhanced_content (string)\n- before_after (string)\n- metric_suggestions (array of strings)\n- confidence (number 0-1)\n- suggestion ({component_type, component_id, field, original_value, suggested_value, rationale, confidence})`;
+        const list = state.component_type === 'experience'
+          ? (state.resume_data.experience || [])
+          : state.component_type === 'education'
+            ? (state.resume_data.education || [])
+            : (state.resume_data.skills || []);
+        const item = list.find((entry) => Number(entry.id) === Number(state.component_id)) || {};
+        prompt = `You tighten one resume section. Keep the person's facts. Do not invent numbers, tools, or employers.\n\nCurrent content:\n${JSON.stringify(item, null, 2)}\n\nNote from the person: ${state.target_metric || 'none'}\n\nReturn ONLY valid JSON with these keys:\n- enhanced_content (string)\n- before_after (string)\n- confidence (number 0-1)\n- suggestion ({component_type, component_id, field, original_value, suggested_value, rationale, confidence})\n\ncomponent_type is ${state.component_type}. component_id is ${state.component_id}. ${fieldRules}`;
       }
       const result = await model.invoke(prompt);
-      const parsed = parser.parse(result.content);
+      const parsed = await parser.parse(asModelText(result));
+      if (!parsed || typeof parsed !== 'object') {
+        throw new Error('The agent did not return a result');
+      }
       return { agent_findings: [parsed], current_step: 'analyzed' };
     } catch (err) {
       return { status: 'failed', error: err.message };
@@ -95,7 +156,25 @@ function buildAgentGraph() {
     if (state.status === 'failed') return {};
     try {
       const finding = state.agent_findings[0] || {};
-      const suggestions = Array.isArray(finding.suggestions) ? finding.suggestions : [];
+      let suggestions = Array.isArray(finding.suggestions) ? finding.suggestions : [];
+      if (!suggestions.length && finding.suggestion && typeof finding.suggestion === 'object') {
+        suggestions = [finding.suggestion];
+      }
+      if (!suggestions.length && state.agent_type === 'enhance' && finding.enhanced_content) {
+        const field = state.component_type === 'skills'
+          ? 'name'
+          : state.component_type === 'education'
+            ? 'description'
+            : 'work_summary';
+        suggestions = [{
+          component_type: state.component_type,
+          component_id: state.component_id,
+          field,
+          suggested_value: finding.enhanced_content,
+          rationale: finding.before_after || 'Tightened the wording.',
+          confidence: finding.confidence,
+        }];
+      }
       return { suggestions, current_step: 'generated' };
     } catch (err) {
       return { status: 'failed', error: err.message };
@@ -118,7 +197,10 @@ function buildAgentGraph() {
 
 function handleValidation(req, res, next) {
   const errors = validationResult(req);
-  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  if (!errors.isEmpty()) {
+    const first = errors.array()[0];
+    return res.status(400).json({ error: first.msg || 'Check the form and try again', errors: errors.array() });
+  }
   next();
 }
 
@@ -136,20 +218,27 @@ async function persistSessionAndSuggestions(userId, resumeId, agentType, inputPa
   );
   const sessionId = sessionRes.rows[0].id;
   const suggestions = Array.isArray(graphResult.suggestions) ? graphResult.suggestions : [];
+  const inserted = [];
   for (const s of suggestions) {
-    await pool.query(
+    const componentType = WRITABLE[s.component_type] ? s.component_type : null;
+    const field = componentType && WRITABLE[componentType].fields.has(s.field) ? s.field : null;
+    const suggested = asText(s.suggested_value);
+    if (!componentType || !field || !suggested) continue;
+    const row = await pool.query(
       `INSERT INTO ai_suggestions
        (session_id, resume_id, user_id, agent_type, component_type, component_id, field, original_value, suggested_value, rationale, confidence, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending')`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending')
+       RETURNING *`,
       [
         sessionId, resumeId, userId, agentType,
-        s.component_type || null, s.component_id || null, s.field || null,
-        s.original_value || null, s.suggested_value || null, s.rationale || null,
-        s.confidence != null ? parseFloat(s.confidence) : null,
+        componentType, intOrNull(s.component_id), field,
+        asText(s.original_value), suggested, asText(s.rationale),
+        confidenceValue(s.confidence),
       ]
     );
+    inserted.push(row.rows[0]);
   }
-  return { sessionId, suggestions };
+  return { sessionId, suggestions: inserted };
 }
 
 // POST /review — Resume Reviewer agent
@@ -157,7 +246,7 @@ router.post(
   '/review',
   [
     body('resume_id').isInt().withMessage('resume_id is required'),
-    body('focus_areas').optional().isArray(),
+    body('focus_areas').optional().trim(),
   ],
   handleValidation,
   async (req, res, next) => {
@@ -171,8 +260,8 @@ router.post(
       const inputPayload = { resume_id, focus_areas };
       const result = await agentGraph.invoke({
         resume_id, user_id: userId, agent_type: 'review', resume_data: null,
-        job_description: null, target_role: null, component_type: null,
-        component_id: null, target_metric: null,
+        job_description: null, target_role: null, focus_areas: focus_areas || null,
+        component_type: null, component_id: null, target_metric: null,
       });
       if (result.status === 'failed') {
         return res.status(500).json({ error: result.error || 'Review failed' });
@@ -212,8 +301,8 @@ router.post(
       const inputPayload = { resume_id, job_description, target_role };
       const result = await agentGraph.invoke({
         resume_id, user_id: userId, agent_type: 'tailor', resume_data: null,
-        job_description, target_role, component_type: null,
-        component_id: null, target_metric: null,
+        job_description, target_role: target_role || null, focus_areas: null,
+        component_type: null, component_id: null, target_metric: null,
       });
       if (result.status === 'failed') {
         return res.status(500).json({ error: result.error || 'Tailor failed' });
@@ -269,8 +358,8 @@ router.post(
       const inputPayload = { component_type, component_id, target_metric };
       const result = await agentGraph.invoke({
         resume_id: resumeId, user_id: userId, agent_type: 'enhance', resume_data: null,
-        job_description: null, target_role: null, component_type,
-        component_id, target_metric,
+        job_description: null, target_role: null, focus_areas: null, component_type,
+        component_id, target_metric: target_metric || null,
       });
       if (result.status === 'failed') {
         return res.status(500).json({ error: result.error || 'Enhance failed' });
@@ -336,22 +425,26 @@ router.post(
         return res.status(409).json({ error: `Suggestion already ${suggestion.status}` });
       }
 
+      const spec = WRITABLE[suggestion.component_type];
+      if (!spec || !spec.fields.has(suggestion.field)) {
+        return res.status(400).json({ error: 'This suggestion cannot be applied' });
+      }
+
       let updatedResume = null;
-      if (suggestion.component_type === 'resume') {
-        await pool.query(
+      const applied = suggestion.component_type === 'resume'
+        ? await pool.query(
           `UPDATE resumes SET ${suggestion.field} = $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
           [suggestion.suggested_value, suggestion.resume_id, userId]
-        );
-        const rRes = await pool.query('SELECT * FROM resumes WHERE id = $1', [suggestion.resume_id]);
-        updatedResume = rRes.rows[0];
-      } else if (suggestion.component_type === 'experience' || suggestion.component_type === 'education' || suggestion.component_type === 'skills') {
-        await pool.query(
-          `UPDATE ${suggestion.component_type} SET ${suggestion.field} = $1 WHERE id = $2 AND resume_id IN (SELECT id FROM resumes WHERE id = $3 AND user_id = $4)`,
+        )
+        : await pool.query(
+          `UPDATE ${spec.table} SET ${suggestion.field} = $1 WHERE id = $2 AND resume_id = $3 AND EXISTS (SELECT 1 FROM resumes WHERE resumes.id = $3 AND resumes.user_id = $4)`,
           [suggestion.suggested_value, suggestion.component_id, suggestion.resume_id, userId]
         );
-        const rRes = await pool.query('SELECT * FROM resumes WHERE id = $1', [suggestion.resume_id]);
-        updatedResume = rRes.rows[0];
+      if (applied.rowCount === 0) {
+        return res.status(404).json({ error: 'Could not apply this suggestion' });
       }
+      const rRes = await pool.query('SELECT * FROM resumes WHERE id = $1 AND user_id = $2', [suggestion.resume_id, userId]);
+      updatedResume = rRes.rows[0];
 
       await pool.query(
         `UPDATE ai_suggestions SET status = 'applied', applied_at = NOW() WHERE id = $1 AND status = 'pending'`,
@@ -385,6 +478,24 @@ router.post(
         return res.status(409).json({ error: `Suggestion already ${exists.rows[0].status}` });
       }
       return res.json({ suggestion: r.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// POST /completion — generic LLM completion (server-side key only)
+router.post(
+  '/completion',
+  [body('prompt').notEmpty().withMessage('prompt is required')],
+  handleValidation,
+  async (req, res, next) => {
+    try {
+      const { prompt } = req.body;
+      const { model } = getModel();
+      const result = await model.invoke(prompt);
+      const text = result?.content || '';
+      return res.json({ text });
     } catch (err) {
       next(err);
     }
