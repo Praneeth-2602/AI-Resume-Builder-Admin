@@ -1,5 +1,6 @@
 const { Router } = require('express');
-const { body, validationResult } = require('express-validator');
+const { body } = require('express-validator');
+const rejectIfInvalid = require('../middleware/validateRequest');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
@@ -14,16 +15,13 @@ const SALT_ROUNDS = parseInt(process.env.BCRYPT_SALT_ROUNDS || '10', 10);
 router.post(
   '/register',
   [
-    body('email').isEmail().normalizeEmail(),
+    body('email').isEmail().withMessage('Enter a valid email address').normalizeEmail(),
     body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
     body('name').optional().trim(),
   ],
   async (req, res, next) => {
     try {
-      const errors = validationResult(req);
-      if (!errors.isEmpty()) {
-        return res.status(400).json({ errors: errors.array() });
-      }
+      if (rejectIfInvalid(req, res)) return;
 
       const { email, password, name } = req.body;
 
@@ -56,15 +54,12 @@ router.post(
 router.post(
   '/login',
   [
-    body('email').isEmail().normalizeEmail(),
+    body('email').isEmail().withMessage('Enter a valid email address').normalizeEmail(),
     body('password').notEmpty().withMessage('Password is required'),
   ],
   async (req, res, next) => {
     try {
-      const errors = validationResult(req);
-      if (!errors.isEmpty()) {
-        return res.status(400).json({ errors: errors.array() });
-      }
+      if (rejectIfInvalid(req, res)) return;
 
       const { email, password } = req.body;
 

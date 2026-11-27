@@ -1,5 +1,6 @@
 const { Router } = require('express');
-const { body, param, validationResult } = require('express-validator');
+const { body, param } = require('express-validator');
+const rejectIfInvalid = require('../middleware/validateRequest');
 const pool = require('../config/db');
 const authMiddleware = require('../middleware/auth');
 
@@ -20,10 +21,7 @@ router.get('/:resumeId', [
   param('resumeId').isInt().withMessage('Invalid resume ID'),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const resumeId = parseInt(req.params.resumeId, 10);
 
@@ -53,10 +51,7 @@ router.post('/:resumeId', [
   body('end_date').optional().trim(),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const resumeId = parseInt(req.params.resumeId, 10);
     const { university_name, degree, major, description, start_date, end_date } = req.body;
@@ -90,10 +85,7 @@ router.put('/:id', [
   body('end_date').optional().trim(),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const eduId = parseInt(req.params.id, 10);
     const { university_name, degree, major, description, start_date, end_date } = req.body;
@@ -129,10 +121,7 @@ router.delete('/:id', [
   param('id').isInt().withMessage('Invalid education ID'),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const eduId = parseInt(req.params.id, 10);
     const result = await pool.query(

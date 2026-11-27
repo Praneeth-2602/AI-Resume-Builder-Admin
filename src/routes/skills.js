@@ -1,5 +1,6 @@
 const { Router } = require('express');
-const { body, param, validationResult } = require('express-validator');
+const { body, param } = require('express-validator');
+const rejectIfInvalid = require('../middleware/validateRequest');
 const pool = require('../config/db');
 const authMiddleware = require('../middleware/auth');
 
@@ -20,10 +21,7 @@ router.get('/:resumeId', [
   param('resumeId').isInt().withMessage('Invalid resume ID'),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const resumeId = parseInt(req.params.resumeId, 10);
 
@@ -49,10 +47,7 @@ router.post('/:resumeId', [
   body('rating').optional().isInt({ min: 0, max: 5 }),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const resumeId = parseInt(req.params.resumeId, 10);
     const { name, rating } = req.body;
@@ -80,10 +75,7 @@ router.put('/:id', [
   body('rating').optional().isInt({ min: 0, max: 5 }),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const skillId = parseInt(req.params.id, 10);
     const { name, rating } = req.body;
@@ -115,10 +107,7 @@ router.delete('/:id', [
   param('id').isInt().withMessage('Invalid skills ID'),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const skillId = parseInt(req.params.id, 10);
     const result = await pool.query(

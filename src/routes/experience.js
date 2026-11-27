@@ -1,11 +1,19 @@
 const { Router } = require('express');
-const { body, param, validationResult } = require('express-validator');
+const { body, param } = require('express-validator');
+const rejectIfInvalid = require('../middleware/validateRequest');
 const pool = require('../config/db');
 const authMiddleware = require('../middleware/auth');
 
 const router = Router();
 
 router.use(authMiddleware);
+
+function workingFlag(value) {
+  if (value === true || value === 'true' || value === 't' || value === '1') return 'true';
+  if (value === false || value === 'false' || value === 'f' || value === '0') return 'false';
+  if (value == null || value === '') return null;
+  return String(value);
+}
 
 async function verifyResumeOwnership(resumeId, userId) {
   const result = await pool.query(
@@ -20,10 +28,7 @@ router.get('/:resumeId', [
   param('resumeId').isInt().withMessage('Invalid resume ID'),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const resumeId = parseInt(req.params.resumeId, 10);
 
@@ -51,14 +56,11 @@ router.post('/:resumeId', [
   body('state').optional().trim(),
   body('start_date').optional().trim(),
   body('end_date').optional().trim(),
-  body('currently_working').optional().trim(),
+  body('currently_working').optional(),
   body('work_summary').optional().trim(),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const resumeId = parseInt(req.params.resumeId, 10);
     const { title, company_name, city, state, start_date, end_date, currently_working, work_summary } = req.body;
@@ -72,7 +74,7 @@ router.post('/:resumeId', [
       `INSERT INTO experience (resume_id, title, company_name, city, state, start_date, end_date, currently_working, work_summary)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
-      [resumeId, title, company_name, city, state, start_date, end_date, currently_working, work_summary]
+      [resumeId, title, company_name, city, state, start_date, end_date, workingFlag(currently_working), work_summary]
     );
 
     res.status(201).json({ experience: result.rows[0] });
@@ -90,14 +92,11 @@ router.put('/:id', [
   body('state').optional().trim(),
   body('start_date').optional().trim(),
   body('end_date').optional().trim(),
-  body('currently_working').optional().trim(),
+  body('currently_working').optional(),
   body('work_summary').optional().trim(),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const expId = parseInt(req.params.id, 10);
     const { title, company_name, city, state, start_date, end_date, currently_working, work_summary } = req.body;
@@ -117,7 +116,7 @@ router.put('/:id', [
          AND resumes.id = experience.resume_id
          AND resumes.user_id = $10
        RETURNING experience.*`,
-      [title, company_name, city, state, start_date, end_date, currently_working, work_summary, expId, req.user.userId]
+      [title, company_name, city, state, start_date, end_date, workingFlag(currently_working), work_summary, expId, req.user.userId]
     );
 
     if (result.rows.length === 0) {
@@ -135,10 +134,7 @@ router.delete('/:id', [
   param('id').isInt().withMessage('Invalid experience ID'),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const expId = parseInt(req.params.id, 10);
     const result = await pool.query(

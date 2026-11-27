@@ -1,5 +1,6 @@
 const { Router } = require('express');
-const { body, param, validationResult } = require('express-validator');
+const { body, param } = require('express-validator');
+const rejectIfInvalid = require('../middleware/validateRequest');
 const pool = require('../config/db');
 const authMiddleware = require('../middleware/auth');
 
@@ -27,14 +28,14 @@ router.post(
   [
     body('title').notEmpty().withMessage('Title is required').trim(),
     body('resumeid').optional().trim(),
-    body('user_email').optional().isEmail(),
+    body('user_email').optional({ checkFalsy: true }).isEmail().withMessage('Enter a valid email address'),
     body('user_name').optional().trim(),
     body('first_name').optional().trim(),
     body('last_name').optional().trim(),
     body('address').optional().trim(),
     body('job_title').optional().trim(),
     body('phone').optional().trim(),
-    body('email').optional().isEmail(),
+    body('email').optional({ checkFalsy: true }).isEmail().withMessage('Enter a valid email address'),
     body('document_id').optional().trim(),
     body('summary').optional().trim(),
     body('theme_color').optional().trim(),
@@ -42,10 +43,7 @@ router.post(
   ],
   async (req, res, next) => {
     try {
-      const errors = validationResult(req);
-      if (!errors.isEmpty()) {
-        return res.status(400).json({ errors: errors.array() });
-      }
+      if (rejectIfInvalid(req, res)) return;
 
       const {
         title, resumeid, user_email, user_name, first_name, last_name,
@@ -74,10 +72,7 @@ router.get('/:id', [
   param('id').isInt().withMessage('Invalid resume ID'),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const resumeId = parseInt(req.params.id, 10);
 
@@ -116,10 +111,7 @@ router.put('/:id', [
   body('title').optional().notEmpty().withMessage('Title cannot be empty').trim(),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const resumeId = parseInt(req.params.id, 10);
     const {
@@ -167,10 +159,7 @@ router.delete('/:id', [
   param('id').isInt().withMessage('Invalid resume ID'),
 ], async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
+    if (rejectIfInvalid(req, res)) return;
 
     const resumeId = parseInt(req.params.id, 10);
     const result = await pool.query(
