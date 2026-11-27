@@ -62,3 +62,34 @@ CREATE TABLE IF NOT EXISTS skills (
   name VARCHAR(255),
   rating INTEGER
 );
+
+-- AI agent sessions (human-in-the-loop tracking)
+CREATE TABLE IF NOT EXISTS ai_sessions (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  resume_id INTEGER REFERENCES resumes(id) ON DELETE CASCADE,
+  agent_type VARCHAR(50) NOT NULL,
+  status VARCHAR(50) NOT NULL DEFAULT 'processing',
+  input_payload JSONB,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- AI suggestions (pending/accepted/rejected/applied)
+CREATE TABLE IF NOT EXISTS ai_suggestions (
+  id SERIAL PRIMARY KEY,
+  session_id INTEGER REFERENCES ai_sessions(id) ON DELETE CASCADE,
+  resume_id INTEGER REFERENCES resumes(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  agent_type VARCHAR(50) NOT NULL,
+  component_type VARCHAR(50),
+  component_id INTEGER,
+  field VARCHAR(100),
+  original_value TEXT,
+  suggested_value TEXT,
+  rationale TEXT,
+  confidence NUMERIC(3,2),
+  status VARCHAR(50) NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  applied_at TIMESTAMP WITH TIME ZONE
+);
