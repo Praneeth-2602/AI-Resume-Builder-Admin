@@ -1,38 +1,25 @@
 {
-  "name": "ai-resume-backend",
-  "private": true,
-  "version": "0.1.0",
-  "description": "A Strapi application",
+  "name": "ai-resume-builder-admin",
+  "version": "1.0.0",
+  "description": "Custom Express + PostgreSQL backend for Ai Resume Builder",
+  "main": "src/index.js",
   "scripts": {
-    "develop": "strapi develop",
-    "start": "strapi start",
-    "build": "strapi build",
-    "strapi": "strapi",
-    "deploy": "strapi deploy"
+    "start": "node src/index.js",
+    "dev": "node src/index.js"
   },
-  "devDependencies": {
-    "ajv": "^8.16.0"
+  "keywords": ["resume", "builder", "express", "postgresql"],
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
   },
   "dependencies": {
-    "@strapi/plugin-cloud": "4.25.2",
-    "@strapi/plugin-i18n": "4.25.2",
-    "@strapi/plugin-users-permissions": "4.25.2",
-    "@strapi/strapi": "^4.24.5",
-    "pg": "8.8.0",
-    "react": "^18.0.0",
-    "react-dom": "^18.0.0",
-    "react-router-dom": "5.3.4",
-    "styled-components": "5.3.3"
-  },
-  "author": {
-    "name": "A Strapi developer"
-  },
-  "strapi": {
-    "uuid": "69a0fcdc-058a-4b04-84b3-bbd75483f142"
-  },
-  "engines": {
-    "node": ">=18.0.0 <=20.x.x",
-    "npm": ">=6.0.0"
-  },
-  "license": "MIT"
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-validator": "^7.0.1",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.11.3"
+  }
 }

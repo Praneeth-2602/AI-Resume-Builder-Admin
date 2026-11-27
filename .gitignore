@@ -1,5 +1,5 @@
 ############################
-# OS X
+# OS
 ############################
 
 .DS_Store
@@ -10,13 +10,11 @@ Icon
 .Trashes
 ._*
 
-
 ############################
 # Linux
 ############################
 
 *~
-
 
 ############################
 # Windows
@@ -31,85 +29,48 @@ $RECYCLE.BIN/
 *.msm
 *.msp
 
-
-############################
-# Packages
-############################
-
-*.7z
-*.csv
-*.dat
-*.dmg
-*.gz
-*.iso
-*.jar
-*.rar
-*.tar
-*.zip
-*.com
-*.class
-*.dll
-*.exe
-*.o
-*.seed
-*.so
-*.swo
-*.swp
-*.swn
-*.swm
-*.out
-*.pid
-
-
 ############################
 # Logs and databases
 ############################
 
-.tmp
 *.log
 *.sql
 *.sqlite
 *.sqlite3
 
+# Do not ignore the schema source file
+!src/db/schema.sql
 
 ############################
-# Misc.
+# Misc
 ############################
 
 *#
 ssl
 .idea
 nbproject
-public/uploads/*
-!public/uploads/.gitkeep
 
 ############################
 # Node.js
 ############################
 
-lib-cov
-lcov.info
-pids
+node_modules
+.env
+.npm
+.eslintcache
+.pids
 logs
 results
-node_modules
-.node_history
 
 ############################
-# Tests
+# Build
 ############################
 
-coverage
-
-############################
-# Strapi
-############################
-
-.env
-license.txt
-exports
-.strapi
 dist
 build
-.strapi-updater.json
-.strapi-cloud.json
+
+############################
+# IDE
+############################
+
+.vscode/
